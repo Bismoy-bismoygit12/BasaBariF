@@ -332,7 +332,14 @@ export async function sendGatewayTestEmail(to: string | undefined, actorEmail: s
       });
     }
     if (err instanceof DomainError) throw err;
-    throw new DomainError(502, 'EMAIL_SEND_FAILED', `${label} did not accept the message: ${message}`);
+    const smtpBlocked = currentProvider(row) !== 'BREVO_API' && /timeout|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH/i.test(message);
+    throw new DomainError(
+      502,
+      'EMAIL_SEND_FAILED',
+      smtpBlocked
+        ? `${label} could not be reached (${message}). Some hosts, including Render's free plan, block email (SMTP) ports. Choose "Brevo API" instead: it sends over HTTPS and works on those hosts.`
+        : `${label} did not accept the message: ${message}`,
+    );
   }
 }
 

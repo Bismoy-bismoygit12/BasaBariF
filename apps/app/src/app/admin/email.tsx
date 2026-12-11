@@ -50,7 +50,7 @@ const SECURITY: Array<{ value: Security; label: string }> = [
 const HELP: Record<Provider, { title: string; subtitle: string; secretLabel: string; secretHint: string; secretPlaceholder: string }> = {
   GMAIL: {
     title: 'Gmail account',
-    subtitle: 'Use a Google app password, not your normal Gmail password.',
+    subtitle: 'Use a Google app password, not your normal Gmail password. Needs SMTP ports, which Render\'s free plan blocks: use Brevo API there.',
     secretLabel: 'App password',
     secretHint: 'Google Account → Security → 2-Step Verification → App passwords.',
     secretPlaceholder: '16-letter app password',
@@ -71,7 +71,7 @@ const HELP: Record<Provider, { title: string; subtitle: string; secretLabel: str
   },
   BREVO_API: {
     title: 'Brevo API',
-    subtitle: 'Sends with the Brevo transactional email API. Find the key in Brevo → Settings → SMTP & API → API keys.',
+    subtitle: 'Sends over HTTPS, so it works on hosts that block SMTP (such as Render\'s free plan). Find the key in Brevo → Settings → SMTP & API → API keys.',
     secretLabel: 'API key',
     secretHint: 'Starts with "xkeysib-". The sender email must be a verified sender or domain in Brevo.',
     secretPlaceholder: 'xkeysib-…',
