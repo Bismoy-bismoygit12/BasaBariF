@@ -33,6 +33,12 @@ const server = express();
 server.disable('x-powered-by');
 
 server.use(createApiApp());
+// The web app must not be framed by other sites (clickjacking) and must not be sniffed as another type.
+server.use((_req, res, next) => {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
 // Public CMS images may be shown by the app on another origin (Expo web dev server, native apps).
 server.use(
   '/assets',
