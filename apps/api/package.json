@@ -1,0 +1,9 @@
+{
+  "name": "@bashabari/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "worker": "tsx src/worker.ts"
+  }
+}

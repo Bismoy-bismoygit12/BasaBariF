@@ -1,0 +1,942 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  HOMEOWNER
+  TENANT
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+enum LanguageCode {
+  EN
+  BN
+}
+
+enum TenancyStatus {
+  INVITED
+  ACTIVE
+  MOVED_OUT
+  CANCELLED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum InvitationMethod {
+  PHONE_OTP
+  EMAIL_LINK
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum InvoiceLineType {
+  RENT
+  SERVICE_CHARGE
+  OPENING_ARREARS
+  LATE_FEE
+  ADJUSTMENT
+}
+
+enum PaymentMethod {
+  BKASH
+  NAGAD
+  ROCKET
+  CARD
+  BANK
+  CASH
+}
+
+enum PaymentAttemptStatus {
+  INITIATED
+  PENDING_PROVIDER
+  CONFIRMED
+  FAILED
+  EXPIRED
+  UNKNOWN_RECONCILE
+}
+
+enum OfflineProofStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  REJECTED
+}
+
+enum AutoPayStatus {
+  NOT_CONFIGURED
+  ACTIVE
+  RETRYING
+  EXHAUSTED
+  CANCELLED
+  REQUIRES_REAUTHORIZATION
+}
+
+enum PtpStatus {
+  PROPOSED
+  APPROVED
+  DECLINED
+  REVISION_REQUESTED
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum PtpInstallmentStatus {
+  PENDING
+  PAID
+  MISSED
+  CANCELLED
+}
+
+enum ReminderChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum ReminderDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  SKIPPED_PAID
+  SKIPPED_COVERED_PTP
+  AMBIGUOUS_RECONCILE
+}
+
+enum MaintenanceCategory {
+  PLUMBING_WATER
+  BATHROOM_FIXTURES
+  ELECTRICITY
+  AIR_CONDITIONING
+  DOOR_LOCKS
+  OTHER
+}
+
+enum MaintenanceStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum CmsSectionType {
+  PAGE
+  HERO
+  FEATURE
+  FAQ
+  ANNOUNCEMENT
+  NAVIGATION
+  FOOTER
+  CONTACT
+}
+
+enum CmsStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum WorkerJobStatus {
+  PENDING
+  LOCKED
+  COMPLETED
+  FAILED
+  AMBIGUOUS_RECONCILE
+}
+
+model User {
+  id              String        @id @default(cuid())
+  fullName        String        @db.VarChar(120)
+  email           String?       @unique @db.VarChar(180)
+  phoneNormalized String?       @unique @db.VarChar(20)
+  passwordHash    String        @db.VarChar(255)
+  role            UserRole
+  status          AccountStatus @default(ACTIVE)
+  language        LanguageCode  @default(EN)
+  contactVerified Boolean       @default(false)
+  suspendedAt     DateTime?
+  suspendedReason String?       @db.VarChar(500)
+  suspendedById   String?       @db.VarChar(64)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  sessions           Session[]
+  passwordResets     PasswordResetToken[]
+  properties         Property[]
+  homeownerTenancies Tenancy[]            @relation("HomeownerTenancies")
+  tenantTenancies    Tenancy[]            @relation("TenantTenancies")
+  issuedInvitations  TenantInvitation[]   @relation("IssuedInvitations")
+  homeownerInvoices  Invoice[]            @relation("HomeownerInvoices")
+  auditLogs          AdminAuditLog[]      @relation("AuditActor")
+  cmsRevisions       CmsRevision[]
+  maintenanceUpdates MaintenanceRequest[] @relation("MaintenanceResponder")
+  tenancyMemberships TenancyMember[]
+
+  @@index([role, status, createdAt, id])
+  @@index([fullName])
+  @@map("users")
+}
+
+model Session {
+  id          String    @id @default(cuid())
+  userId      String    @db.VarChar(64)
+  tokenDigest String    @unique @db.VarChar(64)
+  clientType  String    @default("WEB") @db.VarChar(16)
+  userAgent   String?   @db.VarChar(255)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String    @db.VarChar(64)
+  tokenDigest String    @unique @db.VarChar(64)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Property {
+  id          String   @id @default(cuid())
+  homeownerId String   @db.VarChar(64)
+  name        String   @db.VarChar(120)
+  addressLine String   @db.VarChar(255)
+  area        String   @db.VarChar(80)
+  city        String   @default("Dhaka") @db.VarChar(80)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  homeowner User   @relation(fields: [homeownerId], references: [id], onDelete: Cascade)
+  units     Unit[]
+
+  @@index([homeownerId, createdAt, id])
+  @@map("properties")
+}
+
+model Unit {
+  id                  String   @id @default(cuid())
+  propertyId          String   @db.VarChar(64)
+  homeId              String   @unique @db.VarChar(32)
+  unitCode            String   @db.VarChar(32)
+  floorLabel          String?  @db.VarChar(32)
+  defaultRentPaisa    BigInt
+  defaultServicePaisa BigInt
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  property    Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  tenancies   Tenancy[]
+  invitations TenantInvitation[]
+
+  @@unique([propertyId, unitCode])
+  @@index([propertyId, unitCode])
+  @@map("units")
+}
+
+model Tenancy {
+  id                      String        @id @default(cuid())
+  unitId                  String        @db.VarChar(64)
+  homeownerId             String        @db.VarChar(64)
+  tenantId                String?       @db.VarChar(64)
+  status                  TenancyStatus @default(INVITED)
+  monthlyRentPaisa        BigInt
+  fixedServiceChargePaisa BigInt
+  securityDepositPaisa    BigInt        @default(0)
+  advanceRentPaisa        BigInt        @default(0)
+  openingArrearsPaisa     BigInt        @default(0)
+  openingArrearsBilled    Boolean       @default(false)
+  dueDay                  Int           @default(10)
+  moveInDate              DateTime
+  moveOutDate             DateTime?
+  preferredLanguage       LanguageCode  @default(EN)
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  unit                Unit                 @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  homeowner           User                 @relation("HomeownerTenancies", fields: [homeownerId], references: [id], onDelete: Restrict)
+  tenant              User?                @relation("TenantTenancies", fields: [tenantId], references: [id], onDelete: SetNull)
+  invitations         TenantInvitation[]
+  invoices            Invoice[]
+  paymentLedgers      PaymentLedger[]
+  autopayMandates     AutoPayMandate[]
+  promisePlans        PromiseToPayPlan[]
+  reminderSchedules   ReminderSchedule[]
+  reminderLogs        ReminderLog[]
+  maintenanceRequests MaintenanceRequest[]
+  agreements          Agreement[]
+  settlement          MoveOutSettlement?
+  members             TenancyMember[]
+
+  @@index([homeownerId, status, moveInDate, id])
+  @@index([tenantId, status, moveInDate, id])
+  @@index([unitId, status])
+  @@map("tenancies")
+}
+
+model TenantInvitation {
+  id                   String           @id @default(cuid())
+  unitId               String           @db.VarChar(64)
+  tenancyId            String?          @db.VarChar(64)
+  homeownerId          String           @db.VarChar(64)
+  tokenDigest          String           @unique @db.VarChar(64)
+  otpDigest            String           @db.VarChar(64)
+  inviteeName          String           @db.VarChar(120)
+  inviteePhone         String?          @db.VarChar(20)
+  inviteeEmail         String?          @db.VarChar(180)
+  monthlyRentPaisa     BigInt
+  fixedServicePaisa    BigInt
+  securityDepositPaisa BigInt           @default(0)
+  advanceRentPaisa     BigInt           @default(0)
+  openingArrearsPaisa  BigInt           @default(0)
+  dueDay               Int              @default(10)
+  moveInDate           DateTime
+  language             LanguageCode     @default(EN)
+  status               InvitationStatus @default(PENDING)
+  method               InvitationMethod @default(PHONE_OTP)
+  acceptedById         String?          @db.VarChar(64)
+  expiresAt            DateTime
+  acceptedAt           DateTime?
+  revokedAt            DateTime?
+  createdAt            DateTime         @default(now())
+
+  unit      Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  tenancy   Tenancy? @relation(fields: [tenancyId], references: [id], onDelete: SetNull)
+  homeowner User     @relation("IssuedInvitations", fields: [homeownerId], references: [id], onDelete: Cascade)
+
+  @@index([unitId, status, expiresAt])
+  @@index([homeownerId, createdAt])
+  @@map("tenant_invitations")
+}
+
+model Invoice {
+  id                   String        @id @default(cuid())
+  invoiceNumber        String        @unique @db.VarChar(48)
+  tenancyId            String        @db.VarChar(64)
+  homeownerId          String        @db.VarChar(64)
+  billingPeriod        String        @db.VarChar(7)
+  status               InvoiceStatus @default(UNPAID)
+  totalAmountPaisa     BigInt
+  paidAmountPaisa      BigInt        @default(0)
+  remainingAmountPaisa BigInt
+  issuedAt             DateTime      @default(now())
+  dueAt                DateTime
+  paidAt               DateTime?
+  lastReminderAt       DateTime?
+  activePtpSummary     String?       @db.VarChar(120)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  tenancy        Tenancy                @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  homeowner      User                   @relation("HomeownerInvoices", fields: [homeownerId], references: [id], onDelete: Restrict)
+  lines          InvoiceLine[]
+  attempts       PaymentAttempt[]
+  allocations    PaymentAllocation[]
+  offlineProofs  OfflinePaymentProof[]
+  receipts       Receipt[]
+  promisePlans   PromiseToPayPlan[]
+  reminderLinks  ReminderLink[]
+  reminderLogs   ReminderLog[]
+  problemReports PaymentProblemReport[]
+
+  @@unique([tenancyId, billingPeriod])
+  @@index([tenancyId, issuedAt, id])
+  @@index([homeownerId, billingPeriod, status, id])
+  @@index([status, dueAt, id])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id          String          @id @default(cuid())
+  invoiceId   String          @db.VarChar(64)
+  lineType    InvoiceLineType
+  description String          @db.VarChar(200)
+  amountPaisa BigInt
+  paidPaisa   BigInt          @default(0)
+  sortOrder   Int             @default(0)
+  createdAt   DateTime        @default(now())
+
+  invoice     Invoice             @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  allocations PaymentAllocation[]
+
+  @@index([invoiceId, lineType])
+  @@map("invoice_lines")
+}
+
+model PaymentAttempt {
+  id              String               @id @default(cuid())
+  invoiceId       String               @db.VarChar(64)
+  tenancyId       String               @db.VarChar(64)
+  method          PaymentMethod
+  provider        String               @db.VarChar(32)
+  idempotencyKey  String               @unique @db.VarChar(128)
+  providerTxnId   String?              @db.VarChar(128)
+  amountPaisa     BigInt
+  currency        String               @default("BDT") @db.VarChar(8)
+  status          PaymentAttemptStatus @default(INITIATED)
+  isAutoPay       Boolean              @default(false)
+  checkoutUrl     String?              @db.VarChar(500)
+  failureReason   String?              @db.VarChar(300)
+  nextRetryAt     DateTime?
+  providerPayload Json?
+  expiresAt       DateTime
+  confirmedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerTxnId])
+  @@index([invoiceId, status, createdAt])
+  @@map("payment_attempts")
+}
+
+model PaymentLedger {
+  id                 String        @id @default(cuid())
+  invoiceId          String        @db.VarChar(64)
+  tenancyId          String        @db.VarChar(64)
+  homeownerId        String        @db.VarChar(64)
+  method             PaymentMethod
+  provider           String        @db.VarChar(32)
+  providerTxnId      String?       @db.VarChar(128)
+  referenceKey       String        @unique @db.VarChar(128)
+  amountPaisa        BigInt
+  currency           String        @default("BDT") @db.VarChar(8)
+  paidDate           DateTime
+  confirmedAt        DateTime      @default(now())
+  recordedById       String?       @db.VarChar(64)
+  reconciliationFlag Boolean       @default(false)
+  excessPaisa        BigInt        @default(0)
+  notes              String?       @db.VarChar(500)
+  createdAt          DateTime      @default(now())
+
+  tenancy     Tenancy             @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  allocations PaymentAllocation[]
+  receipt     Receipt?
+
+  @@unique([provider, providerTxnId])
+  @@index([invoiceId, confirmedAt, id])
+  @@index([tenancyId, confirmedAt, id])
+  @@index([homeownerId, confirmedAt, id])
+  @@map("payment_ledger")
+}
+
+model PaymentAllocation {
+  id            String   @id @default(cuid())
+  paymentId     String   @db.VarChar(64)
+  invoiceId     String   @db.VarChar(64)
+  invoiceLineId String?  @db.VarChar(64)
+  amountPaisa   BigInt
+  createdAt     DateTime @default(now())
+
+  payment     PaymentLedger @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice     Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoiceLine InvoiceLine?  @relation(fields: [invoiceLineId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@map("payment_allocations")
+}
+
+model OfflinePaymentProof {
+  id            String             @id @default(cuid())
+  invoiceId     String             @db.VarChar(64)
+  tenancyId     String             @db.VarChar(64)
+  submittedById String             @db.VarChar(64)
+  method        PaymentMethod
+  amountPaisa   BigInt
+  externalRef   String             @db.VarChar(120)
+  paidDate      DateTime
+  notes         String?            @db.VarChar(500)
+  status        OfflineProofStatus @default(PENDING_CONFIRMATION)
+  reviewedById  String?            @db.VarChar(64)
+  reviewedAt    DateTime?
+  reviewNote    String?            @db.VarChar(500)
+  createdAt     DateTime           @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, status, createdAt])
+  @@map("offline_payment_proofs")
+}
+
+model Receipt {
+  id            String   @id @default(cuid())
+  receiptNumber String   @unique @db.VarChar(48)
+  paymentId     String   @unique @db.VarChar(64)
+  invoiceId     String   @db.VarChar(64)
+  tenancyId     String   @db.VarChar(64)
+  pdfStatus     String   @default("READY") @db.VarChar(24)
+  issuedAt      DateTime @default(now())
+
+  payment PaymentLedger @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("receipts")
+}
+
+model AutoPayMandate {
+  id                   String        @id @default(cuid())
+  tenancyId            String        @db.VarChar(64)
+  provider             String        @db.VarChar(32)
+  status               AutoPayStatus @default(NOT_CONFIGURED)
+  authorizedMaxPaisa   BigInt
+  scheduleDay          Int           @default(10)
+  consentReference     String?       @db.VarChar(128)
+  nextAttemptAt        DateTime?
+  retryCount           Int           @default(0)
+  maxRetries           Int           @default(3)
+  lastFailureReason    String?       @db.VarChar(300)
+  requiresReauthReason String?       @db.VarChar(300)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenancyId, provider])
+  @@index([status, nextAttemptAt, id])
+  @@map("autopay_mandates")
+}
+
+model PromiseToPayPlan {
+  id                 String    @id @default(cuid())
+  invoiceId          String    @db.VarChar(64)
+  tenancyId          String    @db.VarChar(64)
+  proposedById       String    @db.VarChar(64)
+  status             PtpStatus @default(PROPOSED)
+  coveredAmountPaisa BigInt
+  notes              String?   @db.VarChar(500)
+  homeownerNote      String?   @db.VarChar(500)
+  decidedById        String?   @db.VarChar(64)
+  decidedAt          DateTime?
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  invoice      Invoice              @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  tenancy      Tenancy              @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+  installments PromiseInstallment[]
+
+  @@index([invoiceId, status, createdAt])
+  @@index([tenancyId, status])
+  @@map("promise_to_pay_plans")
+}
+
+model PromiseInstallment {
+  id            String               @id @default(cuid())
+  planId        String               @db.VarChar(64)
+  installmentNo Int
+  dueDate       DateTime
+  amountPaisa   BigInt
+  paidPaisa     BigInt               @default(0)
+  status        PtpInstallmentStatus @default(PENDING)
+  paidAt        DateTime?
+
+  plan PromiseToPayPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, installmentNo])
+  @@index([status, dueDate, id])
+  @@map("promise_installments")
+}
+
+model ReminderSchedule {
+  id                        String   @id @default(cuid())
+  tenancyId                 String   @db.VarChar(64)
+  enabled                   Boolean  @default(true)
+  channelsJson              Json
+  invoiceDay                Int      @default(1)
+  preDueDay                 Int      @default(5)
+  dueDay                    Int      @default(10)
+  firstOverdueDay           Int      @default(12)
+  repeatOverdueIntervalDays Int      @default(5)
+  updatedAt                 DateTime @updatedAt
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenancyId])
+  @@index([tenancyId, enabled])
+  @@map("reminder_schedules")
+}
+
+model ReminderLink {
+  id          String    @id @default(cuid())
+  invoiceId   String    @db.VarChar(64)
+  tenancyId   String    @db.VarChar(64)
+  tokenDigest String    @unique @db.VarChar(64)
+  expiresAt   DateTime
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, expiresAt])
+  @@map("reminder_links")
+}
+
+model ReminderLog {
+  id                String                 @id @default(cuid())
+  occurrenceKey     String                 @unique @db.VarChar(128)
+  invoiceId         String                 @db.VarChar(64)
+  tenancyId         String                 @db.VarChar(64)
+  channel           ReminderChannel
+  language          LanguageCode
+  templateKey       String                 @db.VarChar(80)
+  renderedBody      String                 @db.Text
+  status            ReminderDeliveryStatus @default(QUEUED)
+  providerMessageId String?                @db.VarChar(128)
+  failureReason     String?                @db.VarChar(300)
+  scheduledFor      DateTime
+  sentAt            DateTime?
+  createdAt         DateTime               @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+
+  @@index([tenancyId, scheduledFor, id])
+  @@index([status, scheduledFor, id])
+  @@map("reminder_logs")
+}
+
+model PaymentProblemReport {
+  id             String   @id @default(cuid())
+  invoiceId      String   @db.VarChar(64)
+  tenancyId      String   @db.VarChar(64)
+  reportedPhone  String   @db.VarChar(20)
+  issueSummary   String   @db.VarChar(800)
+  transactionRef String?  @db.VarChar(120)
+  status         String   @default("OPEN") @db.VarChar(24)
+  createdAt      DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, createdAt])
+  @@map("payment_problem_reports")
+}
+
+model MaintenanceRequest {
+  id           String              @id @default(cuid())
+  tenancyId    String              @db.VarChar(64)
+  homeownerId  String              @db.VarChar(64)
+  category     MaintenanceCategory
+  title        String              @db.VarChar(140)
+  description  String              @db.Text
+  status       MaintenanceStatus   @default(OPEN)
+  responseNote String?             @db.VarChar(1000)
+  responderId  String?             @db.VarChar(64)
+  resolvedAt   DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  tenancy     Tenancy                 @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+  responder   User?                   @relation("MaintenanceResponder", fields: [responderId], references: [id], onDelete: SetNull)
+  attachments MaintenanceAttachment[]
+
+  @@index([tenancyId, status, createdAt, id])
+  @@index([homeownerId, status, createdAt, id])
+  @@map("maintenance_requests")
+}
+
+model MaintenanceAttachment {
+  id          String   @id @default(cuid())
+  requestId   String   @db.VarChar(64)
+  fileName    String   @db.VarChar(200)
+  mimeType    String   @db.VarChar(80)
+  storagePath String   @db.VarChar(300)
+  createdAt   DateTime @default(now())
+
+  request MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@map("maintenance_attachments")
+}
+
+model Agreement {
+  id                     String    @id @default(cuid())
+  tenancyId              String    @db.VarChar(64)
+  version                Int
+  title                  String    @db.VarChar(160)
+  termsSummary           String    @db.Text
+  monthlyRentPaisa       BigInt
+  fixedServicePaisa      BigInt
+  securityDepositPaisa   BigInt
+  effectiveFrom          DateTime
+  expiresAt              DateTime
+  scheduledIncreasePaisa BigInt?
+  scheduledIncreaseDate  DateTime?
+  noticePeriodDays       Int       @default(30)
+  renewalRequestedAt     DateTime?
+  renewalStatus          String?   @db.VarChar(32)
+  renewalResponseNote    String?   @db.VarChar(500)
+  createdAt              DateTime  @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenancyId, version])
+  @@index([tenancyId, version])
+  @@map("agreements")
+}
+
+model MoveOutSettlement {
+  id                      String   @id @default(cuid())
+  tenancyId               String   @unique @db.VarChar(64)
+  moveOutDate             DateTime
+  securityDepositPaisa    BigInt
+  advanceRentPaisa        BigInt
+  unpaidRentPaisa         BigInt
+  unpaidServicePaisa      BigInt
+  adjustmentPaisa         BigInt   @default(0)
+  adjustmentReason        String?  @db.VarChar(500)
+  netPayableByTenantPaisa BigInt
+  netRefundToTenantPaisa  BigInt
+  finalizedById           String   @db.VarChar(64)
+  finalizedAt             DateTime @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+
+  @@map("move_out_settlements")
+}
+
+model AdminAuditLog {
+  id           String   @id @default(cuid())
+  actorId      String   @db.VarChar(64)
+  action       String   @db.VarChar(80)
+  targetType   String   @db.VarChar(64)
+  targetId     String   @db.VarChar(64)
+  reason       String?  @db.VarChar(500)
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt, id])
+  @@index([targetType, targetId, createdAt])
+  @@map("admin_audit_logs")
+}
+
+model CmsContent {
+  id                String         @id @default(cuid())
+  slug              String         @db.VarChar(120)
+  sectionType       CmsSectionType
+  language          LanguageCode   @default(EN)
+  status            CmsStatus      @default(DRAFT)
+  displayOrder      Int            @default(0)
+  visible           Boolean        @default(true)
+  publishedVersion  Int?
+  publishedTitle    String?        @db.VarChar(200)
+  publishedBody     Json?
+  publishedImage    String?        @db.VarChar(500)
+  publishedAlt      String?        @db.VarChar(250)
+  publishedSeoTitle String?        @db.VarChar(200)
+  publishedSeoDesc  String?        @db.VarChar(400)
+  draftTitle        String         @db.VarChar(200)
+  draftBody         Json
+  draftImage        String?        @db.VarChar(500)
+  draftAlt          String?        @db.VarChar(250)
+  draftSeoTitle     String?        @db.VarChar(200)
+  draftSeoDesc      String?        @db.VarChar(400)
+  publishedAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  revisions CmsRevision[]
+
+  @@unique([slug, language])
+  @@index([sectionType, status, language, displayOrder])
+  @@map("cms_contents")
+}
+
+model CmsRevision {
+  id        String   @id @default(cuid())
+  contentId String   @db.VarChar(64)
+  version   Int
+  action    String   @db.VarChar(32)
+  title     String   @db.VarChar(200)
+  bodyJson  Json
+  editorId  String   @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  content CmsContent @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  editor  User       @relation(fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@index([contentId, version])
+  @@map("cms_revisions")
+}
+
+model NotificationTemplate {
+  id          String          @id @default(cuid())
+  templateKey String          @db.VarChar(80)
+  channel     ReminderChannel
+  language    LanguageCode
+  subject     String?         @db.VarChar(200)
+  body        String          @db.Text
+  updatedById String?         @db.VarChar(64)
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([templateKey, channel, language])
+  @@map("notification_templates")
+}
+
+model WorkerJob {
+  id            String          @id @default(cuid())
+  jobType       String          @db.VarChar(64)
+  occurrenceKey String          @unique @db.VarChar(128)
+  payloadJson   Json
+  status        WorkerJobStatus @default(PENDING)
+  attempts      Int             @default(0)
+  maxAttempts   Int             @default(5)
+  nextRunAt     DateTime        @default(now())
+  lockedBy      String?         @db.VarChar(64)
+  lockedUntil   DateTime?
+  lastError     String?         @db.VarChar(500)
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  attemptLogs WorkerJobAttempt[]
+
+  @@index([status, nextRunAt, id])
+  @@map("worker_jobs")
+}
+
+model WorkerJobAttempt {
+  id          String    @id @default(cuid())
+  jobId       String    @db.VarChar(64)
+  attemptNo   Int
+  workerId    String    @db.VarChar(64)
+  status      String    @db.VarChar(32)
+  errorDetail String?   @db.VarChar(500)
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  job WorkerJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, attemptNo])
+  @@map("worker_job_attempts")
+}
+
+model ImportBatch {
+  id          String   @id @default(cuid())
+  homeownerId String   @db.VarChar(64)
+  propertyId  String   @db.VarChar(64)
+  fileName    String   @db.VarChar(200)
+  totalRows   Int
+  validRows   Int
+  invalidRows Int
+  committed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  rows ImportStagingRow[]
+
+  @@index([homeownerId, createdAt])
+  @@map("import_batches")
+}
+
+model ImportStagingRow {
+  id            String  @id @default(cuid())
+  batchId       String  @db.VarChar(64)
+  rowNumber     Int
+  normalizedKey String  @db.VarChar(120)
+  payloadJson   Json
+  isValid       Boolean
+  errorMessage  String? @db.VarChar(300)
+  committed     Boolean @default(false)
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, normalizedKey])
+  @@index([batchId, rowNumber])
+  @@map("import_staging_rows")
+}
+
+model SystemConfig {
+  key       String   @id @db.VarChar(80)
+  valueJson Json
+  updatedAt DateTime @updatedAt
+
+  @@map("system_configs")
+}
+
+/// Single-row email (SMTP) gateway configured from the admin panel. The password is AES-256-GCM encrypted.
+model EmailGatewaySetting {
+  id                   String    @id @default("default") @db.VarChar(32)
+  enabled              Boolean   @default(false)
+  provider             String    @default("GMAIL") @db.VarChar(20)
+  smtpHost             String    @default("smtp.gmail.com") @db.VarChar(255)
+  smtpPort             Int       @default(465)
+  senderEmail          String?   @db.VarChar(180)
+  senderName           String    @default("Bashabari") @db.VarChar(120)
+  smtpUser             String?   @db.VarChar(180)
+  smtpSecurity         String    @default("SSL") @db.VarChar(12)
+  /// Encrypted secret per provider: { GMAIL: "v1:...", SMTP: "v1:...", BREVO_SMTP: "...", BREVO_API: "..." }
+  credentialsEncrypted Json?
+  lastTestAt           DateTime?
+  lastTestOk           Boolean?
+  lastTestError        String?   @db.VarChar(500)
+  updatedById          String?   @db.VarChar(64)
+  updatedAt            DateTime  @updatedAt
+
+  @@map("email_gateway_settings")
+}
+
+/// One-time 6-digit codes that prove a user controls their email address.
+model EmailVerificationCode {
+  id         String    @id @default(cuid())
+  userId     String    @db.VarChar(64)
+  email      String    @db.VarChar(180)
+  codeDigest String    @db.VarChar(64)
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("email_verification_codes")
+}
+
+/// Every tenant who lives in a tenancy (roommates share one). The primary tenant (Tenancy.tenantId)
+/// is mirrored here by a database trigger, so access checks only need this table.
+model TenancyMember {
+  id        String   @id @default(cuid())
+  tenancyId String   @db.VarChar(64)
+  userId    String   @db.VarChar(64)
+  role      String   @default("CO_TENANT") @db.VarChar(16)
+  joinedAt  DateTime @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenancyId, userId])
+  @@index([userId])
+  @@map("tenancy_members")
+}

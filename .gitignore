@@ -1,0 +1,30 @@
+# Dependencies and builds
+node_modules/
+dist/
+web-build/
+.expo/
+coverage/
+*.tsbuildinfo
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+
+# Database dumps and backups
+*.sql
+*.dump
+*.backup
+*.tar.gz
+*.zip
+backups/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
